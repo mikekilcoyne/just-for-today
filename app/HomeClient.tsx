@@ -68,12 +68,13 @@ const STORAGE_PREFIX = "jft2-"
 const META_KEY = "jft2-meta"
 const FOCUS_SESSION_KEY = "jft2-focus-session"
 const DAY_ABBREVS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-const COMMON_PROJECTS = ["Just For Today", "Breakfast Clubbing", "YSJ site"]
+const COMMON_PROJECTS = ["Just For Today", "Breakfast Clubbing", "Breakfast Qwest", "YSJ site"]
 const FOCUS_MAX_TICK_GAP_MS = 90_000
 const FOCUS_IDLE_THRESHOLD_MS = 5 * 60_000
 const COMMON_PROJECT_ALIASES: Record<string, string[]> = {
   "Just For Today": ["just for today", "jft"],
   "Breakfast Clubbing": ["breakfast clubbing", "breakfast club"],
+  "Breakfast Qwest": ["breakfast qwest", "qwest"],
   "YSJ site": ["ysj site", "ysj"],
 }
 
@@ -864,6 +865,15 @@ export default function HomeClient() {
     }
   }
 
+  function archiveItem(id: string) {
+    if (!dayData) return
+    const items = dayData.items.map((item) => {
+      if (item.id !== id) return item
+      return { ...item, status: "archived" as const }
+    })
+    mutateItems(items)
+  }
+
   function editItemText(id: string, text: string) {
     if (!dayData) return
     mutateItems(dayData.items.map((i) => (i.id === id ? { ...i, text } : i)))
@@ -1133,6 +1143,7 @@ export default function HomeClient() {
               isToday={selectedDate === today}
               onSetPriority={setPriority}
               onToggleDone={toggleDone}
+              onArchive={archiveItem}
               onEditText={editItemText}
               onDelete={deleteItem}
               onAdd={addItem}
@@ -1344,6 +1355,7 @@ function TriageView({
   isToday,
   onSetPriority,
   onToggleDone,
+  onArchive,
   onEditText,
   onDelete,
   onAdd,
@@ -1360,6 +1372,7 @@ function TriageView({
   isToday: boolean
   onSetPriority: (id: string, p: Priority) => void
   onToggleDone: (id: string) => void
+  onArchive: (id: string) => void
   onEditText: (id: string, text: string) => void
   onDelete: (id: string) => void
   onAdd: () => void
@@ -1445,6 +1458,7 @@ function TriageView({
               isExpanded={expandedId === item.id}
               onSetPriority={onSetPriority}
               onToggleDone={onToggleDone}
+              onArchive={onArchive}
               onEditText={onEditText}
               onDelete={onDelete}
               onStartEdit={() => onEditingIdChange(item.id)}
@@ -1479,6 +1493,7 @@ function TriageView({
               isExpanded={expandedId === item.id}
               onSetPriority={onSetPriority}
               onToggleDone={onToggleDone}
+              onArchive={onArchive}
               onEditText={onEditText}
               onDelete={onDelete}
               onStartEdit={() => onEditingIdChange(item.id)}
@@ -1517,6 +1532,7 @@ function ItemCard({
   isExpanded,
   onSetPriority,
   onToggleDone,
+  onArchive,
   onEditText,
   onDelete,
   onStartEdit,
@@ -1533,6 +1549,7 @@ function ItemCard({
   isExpanded: boolean
   onSetPriority: (id: string, p: Priority) => void
   onToggleDone: (id: string) => void
+  onArchive: (id: string) => void
   onEditText: (id: string, text: string) => void
   onDelete: (id: string) => void
   onStartEdit: () => void
@@ -1664,20 +1681,44 @@ function ItemCard({
 
       {/* Priority pills + expand toggle — hidden when done */}
       {!isDone && (
-        <div className="flex items-center gap-2 mt-3 pl-9">
-          {(["today", "week", "later"] as const).map((p) => {
-            const isActive = item.priority === p
-            return (
-              <button
-                key={p}
-                onClick={() => onSetPriority(item.id, isActive ? "unassigned" : p)}
-                className={`ui-action-pill ${isActive ? PILL_ACTIVE[p] : ""}`}
-                style={{ fontSize: "0.65rem", opacity: isActive ? 1 : 0.4 }}
-              >
-                {p === "today" ? "Today" : p === "week" ? "This Week" : "Later"}
-              </button>
-            )
-          })}
+        <div className="flex flex-wrap items-center gap-2 mt-3 pl-9">
+          <button
+            onClick={() => onSetPriority(item.id, item.priority === "today" ? "unassigned" : "today")}
+            className={`ui-action-pill ${item.priority === "today" ? "ui-action-pill--todo" : ""}`}
+            style={{ fontSize: "0.65rem", opacity: item.priority === "today" ? 1 : 0.4 }}
+          >
+            Today
+          </button>
+          <button
+            onClick={() => onSetPriority(item.id, item.priority === "week" ? "unassigned" : "week")}
+            className={`ui-action-pill ${item.priority === "week" ? "ui-action-pill--later" : ""}`}
+            style={{ fontSize: "0.65rem", opacity: item.priority === "week" ? 1 : 0.4 }}
+          >
+            Week
+          </button>
+          <button
+            onClick={() => onSetPriority(item.id, "later")}
+            className={`ui-action-pill ${item.priority === "later" ? "ui-action-pill--muted" : ""}`}
+            style={{ fontSize: "0.65rem", opacity: item.priority === "later" ? 1 : 0.4 }}
+          >
+            Later
+          </button>
+          <button
+            onClick={() => onArchive(item.id)}
+            className="ui-action-pill ui-action-pill--archive"
+            style={{ fontSize: "0.65rem", opacity: 0.4 }}
+            title="Archive task"
+          >
+            Archive
+          </button>
+          <button
+            onClick={() => onToggleDone(item.id)}
+            className="ui-action-pill ui-action-pill--done"
+            style={{ fontSize: "0.65rem", opacity: 0.4 }}
+          >
+            Check Off
+          </button>
+          
           <button
             onClick={onExpandToggle}
             className="ml-auto text-xs"
