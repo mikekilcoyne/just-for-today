@@ -9,6 +9,7 @@ export interface BriefItem {
   slot: Slot
   project?: string
   link?: string
+  note?: string
   star?: boolean
   doneOn?: string | null
   createdAt: string
@@ -99,12 +100,13 @@ export function normalizeUrl(url: string) {
 // Seeded from the Dec 15 notebook pages. Everything is editable in the app.
 export function makeSeedState(): BriefState {
   const created = new Date().toISOString()
-  const item = (text: string, slot: Slot, project?: string, star?: boolean): BriefItem => ({
+  const item = (text: string, slot: Slot, project?: string, star?: boolean, note?: string): BriefItem => ({
     id: makeId(),
     text,
     slot,
     project,
     star,
+    note,
     createdAt: created,
   })
 
@@ -114,8 +116,14 @@ export function makeSeedState(): BriefState {
     wrapHour: 15,
     weeklyGoal: 4,
     items: [
-      item("Breakfast Club site — clean, not boring, mobile-friendly", "morning", "Breakfast Club", true),
-      item("Tara's email", "lunch", "Check-ins"),
+      item(
+        "Ship the Breakfast Club site",
+        "morning",
+        "Breakfast Club",
+        true,
+        "Circled twice in the notebook. The style note says clean, not boring: mobile-friendly and easy enough to tweak later."
+      ),
+      item("Tara's email", "lunch", "Check-ins", false, "Weekly check-in. Anything she needs to see goes in the shared doc, so link it here."),
       item("Zach follow-up", "lunch", "Follow-ups"),
       item("Buy flight to Palm Beach", "lunch", "Travel"),
       item("Contract to Brandon", "lunch", "Contracts"),
@@ -126,8 +134,8 @@ export function makeSeedState(): BriefState {
       item("Sort outreach: Events", "pile", "Outreach"),
       item("Sort outreach: Connects", "pile", "Outreach"),
       item("Margaret's site", "pile", "Client sites"),
-      item("Portugal stuff", "pile", "Portugal"),
-      item("Contract generator", "pile", "Systems"),
+      item("Portugal stuff", "pile", "Portugal", false, "Circled: \"Portugal stuff, too!\""),
+      item("Contract generator", "pile", "Systems", false, "Part of having something that works on your behalf."),
       item("Outreach bot", "pile", "Systems"),
       item("Ready for the hand-off call", "pile", "Systems"),
     ],

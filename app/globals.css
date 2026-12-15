@@ -376,83 +376,191 @@ body {
   box-shadow: 0 10px 28px rgba(28, 25, 23, 0.04);
 }
 
-/* ─── The Daily Brief ─────────────────────────────────────────────────────── */
+/* ─── The Daily Brief ─────────────────────────────────────────────────────────
+   Dia's editorial brief, HINT's square boxes: ink borders, hard shadows, pop. */
 
 .brief {
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --ink: #140a1c;
+  --cream: #fff6e4;
+  --yellow: #ffc83a;
+  --tomato: #e5472d;
+  --teal: #17b3a6;
+  --sky: #4fc0ee;
+  --pink: #ff6fb0;
+  --purple: #5b2a9e;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-.brief-label {
-  font-family: var(--font-typewriter);
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
+.brief .serif { font-family: var(--font-newsreader), Georgia, serif; }
+.brief .hand { font-family: var(--font-hand), "Comic Sans MS", cursive; }
+.brief .mono { font-family: var(--font-typewriter), ui-monospace, monospace; }
+
+.brief .label {
+  font-family: var(--font-typewriter), ui-monospace, monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text-muted);
 }
 
-.brief-display {
-  font-family: var(--font-playfair);
-  font-weight: 900;
-  letter-spacing: -0.01em;
-  color: inherit;
+/* Hero */
+.brief .hero {
+  position: relative;
+  overflow: hidden;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  box-shadow: 6px 6px 0 var(--ink);
+  background: #3a3a2e;
+  aspect-ratio: 4 / 3;
+}
+@media (min-width: 640px) { .brief .hero { aspect-ratio: 2 / 1; } }
+.brief .hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.brief .hero-title {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--yellow);
+  font-family: var(--font-newsreader), Georgia, serif;
+  line-height: 0.92;
+  text-shadow:
+    2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink),
+    4px 4px 0 var(--ink);
+  pointer-events: none;
 }
 
-.brief-heading {
-  font-family: var(--font-playfair);
-  font-weight: 700;
-  font-size: 1.3rem;
-  line-height: 1.2;
+.brief .side-stamp {
+  position: fixed;
+  top: 50%;
+  font-family: var(--font-newsreader), Georgia, serif;
+  font-style: italic;
+  font-size: 2.6rem;
+  white-space: nowrap;
+  display: none;
+}
+@media (min-width: 1280px) { .brief .side-stamp { display: block; } }
+.brief .side-stamp { writing-mode: vertical-rl; }
+.brief .side-stamp.left { left: 2rem; transform: translateY(-50%) rotate(180deg); }
+.brief .side-stamp.right { right: 2rem; transform: translateY(-50%); }
+
+/* Square, shadowed boxes */
+.brief .box {
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 4px 4px 0 var(--ink);
 }
 
-.brief .card {
-  border-radius: 24px;
-  border: 1px solid var(--surface-border);
-  background: var(--surface-strong);
-  padding: 1.15rem 1.15rem 1.25rem;
-  box-shadow: var(--shadow-soft);
-  transition: border-color 0.2s, box-shadow 0.2s;
+.brief .panel {
+  position: relative;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 5px 5px 0 var(--ink);
+  padding: 1.25rem 1.1rem 1.35rem;
 }
-
 @media (min-width: 768px) {
-  .brief .card { padding: 1.4rem 1.5rem 1.5rem; }
+  .brief .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
+    gap: 2rem;
+    padding: 1.75rem 1.75rem 1.9rem;
+  }
 }
+
+.brief .panel-title {
+  font-family: var(--font-newsreader), Georgia, serif;
+  font-style: italic;
+  font-size: 1.65rem;
+  line-height: 1.1;
+}
+
+.brief .tag {
+  display: inline-block;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Buttons that press in */
+.brief .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-weight: 700;
+  padding: 0.6rem 1rem;
+  box-shadow: 3px 3px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+.brief .btn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+.brief .btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
+.brief .btn:disabled { opacity: 0.4; pointer-events: none; }
+
+.brief .chip {
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: #fff;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+.brief .chip:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+.brief .chip:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+.brief .chip.on { background: var(--ink); color: #fff; }
+
+.brief .check {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+  background: #fff;
+  font-weight: 800;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s, background 0.15s;
+}
+.brief .check:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
+.brief .check.done { background: var(--teal); color: #fff; }
 
 .brief .field {
   width: 100%;
   min-width: 0;
-  border-radius: 12px;
-  border: 1px solid #e7e5e4;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
   background: #fff;
-  padding: 0.6rem 0.8rem;
+  padding: 0.55rem 0.75rem;
   font-size: 16px; /* stops iOS zoom-on-focus */
-  color: #1c1917;
+  color: var(--ink);
   outline: none;
 }
+.brief .field:focus { box-shadow: 3px 3px 0 var(--yellow); }
+.brief .field::placeholder { color: #8a8092; }
 
-.brief .field:focus {
-  border-color: #a8a29e;
-  box-shadow: 0 0 0 3px rgba(120, 113, 108, 0.12);
+.brief .muted { color: #5e5466; }
+
+.brief .doc-link {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
-
-.brief .chip {
-  border-radius: 999px;
-  border: 1px solid #e7e5e4;
-  background: #fff;
-  padding: 0.3rem 0.7rem;
-  font-size: 0.78rem;
-  color: #44403c;
-  transition: border-color 0.15s;
-}
-
-.brief .chip:hover { border-color: #a8a29e; }
-
-.brief .pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  border-radius: 999px;
-  padding: 0.4rem 0.85rem;
-  font-size: 0.8rem;
-  font-weight: 500;
-}
+.brief .doc-link:hover { background: var(--yellow); }

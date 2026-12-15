@@ -61,46 +61,60 @@ function initSyncToken() {
   return token
 }
 
-// ─── Small helpers ────────────────────────────────────────────────────────────
+// ─── Constants + helpers ──────────────────────────────────────────────────────
 
-const BLOCKS = {
-  morning: { label: "Morning", sub: "Post-workout", hint: "The one big thing. Do it first.", color: "#d97706" },
-  lunch: { label: "Lunch", sub: "Cooldown", hint: "Emails, follow-ups, quick admin.", color: "#0284c7" },
-  afternoon: { label: "Afternoon", sub: "Free practice", hint: "Reps on the craft. No to-dos.", color: "#7c3aed" },
-  wrap: { label: "3:00", sub: "Wrap", hint: "Close the laptop. Go play.", color: "#059669" },
-} as const
+// Public-domain paintings from the Art Institute of Chicago, one per weekday (Sun = 0).
+// Their IIIF server only serves 843px wide to browsers, and only with no referrer.
+const PAINTINGS = [
+  { id: "ea5875fc-48ab-037d-3eec-86ccf6e9be60", credit: "Cows in a Pond at Sunset, Sanford Robinson Gifford, 1860" },
+  { id: "3192ae4d-ffca-fe91-af12-2ca681f43e13", credit: "York Harbor, Coast of Maine, Martin Johnson Heade, 1877" },
+  { id: "4c5abec2-d94f-9afa-b689-de4dc93791f2", credit: "The Coast of Labrador, William Bradford, 1866" },
+  { id: "0b66bb30-3170-f7d1-543a-93e02ffe194f", credit: "Landscape, Sunset, George Inness, 1887–89" },
+  { id: "5888c23a-635f-396a-117b-2223032c0201", credit: "Coast Scene, Bathers, James McNeill Whistler, 1884–85" },
+  { id: "a9546ba5-6191-4e04-e209-d22a10e7d0d7", credit: "After a Summer Shower, George Inness, 1894" },
+  { id: "b0effb1c-ff23-bbaa-f809-9fd94e31c1a0", credit: "Cliff Walk at Pourville, Claude Monet, 1882" },
+]
 
-type Phase = keyof typeof BLOCKS
+const paintingUrl = (id: string, w: number) => `https://www.artic.edu/iiif/2/${id}/full/${w},/0/default.jpg`
 
 const PRACTICE_IDEAS = ["Edit", "Shoot", "Photos", "Music", "Write", "Learn a tool"]
+
+const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 
 function formatTime(iso: string | Date) {
   const d = typeof iso === "string" ? new Date(iso) : iso
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
 }
 
-function listify(parts: string[]) {
-  if (parts.length <= 1) return parts.join("")
-  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`
-  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`
-}
-
-function shortText(text: string) {
-  const cut = text.split(" — ")[0]
-  return cut.length > 48 ? `${cut.slice(0, 45)}…` : cut
-}
-
 function hourLabel(h: number) {
   const suffix = h >= 12 ? "pm" : "am"
-  return `${((h + 11) % 12) + 1}:00${suffix}`
+  const whole = Math.floor(h)
+  const mins = Math.round((h - whole) * 60)
+  return `${((whole + 11) % 12) + 1}:${String(mins).padStart(2, "0")}${suffix}`
+}
+
+function linkLabel(url: string, docs: DocLink[]) {
+  const href = normalizeUrl(url)
+  const doc = docs.find((d) => d.url && normalizeUrl(d.url) === href)
+  if (doc) return doc.label
+  if (href.includes("mail.google.com")) return "Open in Gmail"
+  if (href.includes("docs.google.com/spreadsheets")) return "Open in Sheets"
+  if (href.includes("docs.google.com")) return "Open in Google Docs"
+  if (href.includes("calendar.google.com")) return "Open in Calendar"
+  if (href.includes("drive.google.com")) return "Open in Drive"
+  try {
+    return `Open ${new URL(href).hostname.replace(/^www\./, "")}`
+  } catch {
+    return "Open link"
+  }
 }
 
 function celebrate(big = false) {
   confetti({
-    particleCount: big ? 160 : 50,
-    spread: big ? 100 : 60,
+    particleCount: big ? 170 : 55,
+    spread: big ? 110 : 65,
     origin: { y: big ? 0.6 : 0.75 },
-    colors: ["#d97706", "#0284c7", "#7c3aed", "#059669", "#f43f5e"],
+    colors: ["#ffc83a", "#e5472d", "#17b3a6", "#4fc0ee", "#ff6fb0", "#5b2a9e"],
     disableForReducedMotion: true,
   })
 }
@@ -167,44 +181,39 @@ export default function BriefClient() {
   const hour = now.getHours() + now.getMinutes() / 60
   const wrapHour = state.wrapHour
   const wrapped = Boolean(log.wrappedAt)
-  const phase: Phase = wrapped || hour >= wrapHour ? "wrap" : hour < 12 ? "morning" : hour < 13.5 ? "lunch" : "afternoon"
+  const weekday = now.toLocaleDateString([], { weekday: "long" })
+  const painting = PAINTINGS[now.getDay()]
 
-  const visible = (slot: Slot) =>
-    state.items.filter((i) => i.slot === slot && (!i.doneOn || i.doneOn === today))
+  const visible = (slot: Slot) => state.items.filter((i) => i.slot === slot && (!i.doneOn || i.doneOn === today))
   const morning = visible("morning")
   const lunch = visible("lunch")
   const pile = state.items.filter((i) => i.slot === "pile" && !i.doneOn)
   const openMorning = morning.filter((i) => !i.doneOn)
   const openLunch = lunch.filter((i) => !i.doneOn)
-  const doneToday = state.items.filter((i) => i.doneOn === today).length
+  const bigThing = morning.find((i) => i.star) ?? morning[0]
+  const otherMorning = morning.filter((i) => i.id !== bigThing?.id)
 
   const monday = mondayOf(today)
   const weekDays = weekdaysFrom(monday)
   const wraps = weekDays.filter((d) => state.days[d]?.wrappedAt).length
   const weekPlan = state.weeks[monday] ?? {}
-  const reward = state.rewards.find((r) => r.id === weekPlan.rewardId)
 
   const wrapAt = new Date(now)
   wrapAt.setHours(wrapHour, 0, 0, 0)
   const minsLeft = Math.round((wrapAt.getTime() - now.getTime()) / 60000)
 
-  const greeting =
-    wrapped ? `Nice work, ${state.name}.` :
-    hour < 12 ? `Good morning, ${state.name}.` :
-    hour < wrapHour ? `Good afternoon, ${state.name}.` :
-    `It's past ${hourLabel(wrapHour).replace(":00", "")}, ${state.name}.`
-
-  const briefLines: string[] = []
-  {
-    const lines = briefLines
-    if (openMorning.length) lines.push(`Post-workout, you're on ${listify(openMorning.map((i) => shortText(i.text)))}.`)
-    else lines.push("The morning block is clear. Pull one thing from the Dog-Pile, or go straight to practice.")
-    if (openLunch.length) lines.push(`At lunch, ${openLunch.length === 1 ? "one quick one" : `${openLunch.length} quick ones`}: ${listify(openLunch.map((i) => shortText(i.text)))}.`)
-    lines.push(log.practice ? `Afternoon is free practice: ${log.practice.toLowerCase()}.` : "Afternoon is free practice.")
-    if (wrapped) lines.push(`Wrapped at ${formatTime(log.wrappedAt!)}. The rest of the day is yours.`)
-    else lines.push(`Wrap by ${hourLabel(wrapHour)} and it's game time.`)
-    if (reward) lines.push(`${wraps} of ${state.weeklyGoal} wraps this week toward ${reward.label}.`)
-  }
+  // One italic line, Dia-style.
+  const lunchCount = openLunch.length
+  const summary = [
+    `${openMorning.length ? "One big thing" : "A clear morning"}, ${
+      lunchCount ? `${NUMBER_WORDS[lunchCount] ?? lunchCount} quick follow-up${lunchCount === 1 ? "" : "s"}` : "nothing to chase at lunch"
+    }, and ${log.practice ? `an afternoon of ${log.practice.toLowerCase()}` : "a wide-open afternoon"}.`,
+    wrapped
+      ? `You wrapped at ${formatTime(log.wrappedAt!)}. The rest of ${weekday} is yours.`
+      : minsLeft > 0
+        ? `${weekday} wraps at ${hourLabel(wrapHour).replace(":00", "")}, then it's game time.`
+        : `It's past ${hourLabel(wrapHour).replace(":00", "")}. Close it out.`,
+  ].join(" ")
 
   // ─── Mutations ──────────────────────────────────────────────────────────────
 
@@ -220,11 +229,8 @@ export default function BriefClient() {
     if (nowDone) celebrate()
   }
 
-  const addItem = (slot: Slot, text: string, project?: string) =>
-    update((s) => ({
-      ...s,
-      items: [...s.items, { id: makeId(), text, slot, project, createdAt: new Date().toISOString() }],
-    }))
+  const addItem = (slot: Slot, text: string) =>
+    update((s) => ({ ...s, items: [...s.items, { id: makeId(), text, slot, createdAt: new Date().toISOString() }] }))
 
   const deleteItem = (id: string) => update((s) => ({ ...s, items: s.items.filter((i) => i.id !== id) }))
 
@@ -237,148 +243,183 @@ export default function BriefClient() {
   const setWeek = (patch: Partial<typeof weekPlan>) =>
     update((s) => ({ ...s, weeks: { ...s.weeks, [monday]: { ...(s.weeks[monday] ?? {}), ...patch } } }))
 
-  const itemProps = { today, docs: state.docs, onToggle: toggleItem, onPatch: patchItem, onDelete: deleteItem }
+  const handlers: ItemHandlers = { docs: state.docs, onToggle: toggleItem, onPatch: patchItem, onDelete: deleteItem }
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
+  const dateStamp = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }).toUpperCase()
+
   return (
     <main className="brief min-h-screen pb-24">
-      <div className="mx-auto max-w-xl px-4 pt-5 md:pt-10">
+      <span className="side-stamp left" aria-hidden>{dateStamp}</span>
+      <span className="side-stamp right" aria-hidden>{formatTime(now)}</span>
+
+      <div className="mx-auto max-w-4xl px-4 pt-4 md:px-6 md:pt-8">
         {/* Top bar */}
-        <div className="flex items-center justify-between">
-          <span className="brief-label">Just for Today</span>
+        <div className="flex items-center justify-between gap-3">
+          <span className="hand text-2xl leading-none">Just for Today</span>
           <SyncPill status={sync} getToken={() => tokenRef.current} />
         </div>
 
-        {/* The brief */}
-        <header className="mt-8 md:mt-12">
-          <p className="brief-label">
-            {parseDate(today).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })} · The Daily Brief
-          </p>
-          <h1 className="brief-display mt-3 text-[2.6rem] leading-[1.05] md:text-[3.25rem]">{greeting}</h1>
-          <div className="mt-5 space-y-2 text-[1.06rem] leading-relaxed text-stone-700">
-            {briefLines.map((line) => (
-              <p key={line}>{line}</p>
-            ))}
+        {/* Hero */}
+        <p className="label mt-5 xl:hidden">
+          {dateStamp} · {formatTime(now)}
+        </p>
+        <figure className="mt-2 xl:mt-6">
+          <div className="hero">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={paintingUrl(painting.id, 843)}
+              alt={painting.credit}
+              referrerPolicy="no-referrer"
+              onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+            />
+            <div className="hero-title">
+              <span className="text-4xl italic md:text-6xl">The</span>
+              <span className="text-[3.4rem] font-semibold md:text-[6.5rem]">{weekday} Brief</span>
+            </div>
           </div>
-          {yesterdayNote && (
-            <p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              <span className="brief-label mr-2 text-amber-700">From yesterday-you</span>
-              {yesterdayNote}
+          <figcaption className="mt-4 grid gap-2 md:grid-cols-[1.6fr_1fr] md:gap-8">
+            <p className="serif text-[1.2rem] italic leading-snug md:text-[1.35rem]">{summary}</p>
+            <p className="mono text-[0.68rem] leading-relaxed md:text-right" style={{ color: "#6b6170" }}>
+              {painting.credit}. Art Institute of Chicago, public domain.
             </p>
-          )}
-          <div className="mt-6 flex flex-wrap items-center gap-2">
-            <ClockPill wrapped={wrapped} wrappedAt={log.wrappedAt} minsLeft={minsLeft} wrapHour={wrapHour} />
-            {doneToday > 0 && <span className="pill bg-white text-stone-600">✓ {doneToday} done today</span>}
-          </div>
-        </header>
+          </figcaption>
+        </figure>
 
-        {/* The basics */}
-        <Card className="mt-8">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="brief-heading">The basics</h2>
-            <span className="text-xs text-stone-400">If these are checked, we&apos;re good.</span>
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {(
-              [
-                ["workout", "Worked out"],
-                ["food", "Ate well"],
-                ["work", "Did the work"],
-              ] as const
-            ).map(([key, label]) => {
-              const on = Boolean(log.basics[key])
-              return (
-                <button
-                  key={key}
-                  onClick={() => {
-                    const basics = { ...log.basics, [key]: !on }
-                    setLog({ basics })
-                    if (!on && basics.workout && basics.food && basics.work) celebrate()
-                  }}
-                  className={`rounded-2xl border px-2 py-3 text-sm font-medium transition ${
-                    on ? "border-emerald-600 bg-emerald-600 text-white" : "border-stone-200 bg-white text-stone-600 hover:border-stone-300"
-                  }`}
-                >
-                  {on ? "✓ " : ""}
-                  {label}
-                </button>
-              )
-            })}
-          </div>
-        </Card>
+        {yesterdayNote && (
+          <p className="box mt-5 px-4 py-3" style={{ background: "var(--yellow)" }}>
+            <span className="hand mr-2 text-xl">From yesterday-you:</span>
+            {yesterdayNote}
+          </p>
+        )}
 
-        {/* Morning */}
-        <BlockCard phase="morning" active={phase === "morning"} count={`${morning.length - openMorning.length}/${morning.length}`}>
-          <ItemList items={morning} {...itemProps} />
-          <QuickAdd placeholder="Add to the morning…" onAdd={(t) => addItem("morning", t)} />
-        </BlockCard>
+        {/* Docs */}
+        <DocsStrip docs={state.docs} onChange={(docs) => update((s) => ({ ...s, docs }))} />
 
-        {/* Lunch */}
-        <BlockCard phase="lunch" active={phase === "lunch"} count={`${lunch.length - openLunch.length}/${lunch.length}`}>
-          <ItemList items={lunch} {...itemProps} />
-          <QuickAdd placeholder="Add a follow-up…" onAdd={(t) => addItem("lunch", t)} />
-        </BlockCard>
+        <div className="mt-8 space-y-7">
+          {/* Push your work forward */}
+          <Panel title="Push your work forward" accent="var(--yellow)" tag="Morning · post-workout">
+            {bigThing ? (
+              <BigThing item={bigThing} {...handlers} />
+            ) : (
+              <p className="muted">Nothing set. Pull one thing up from the Dog-Pile, or go straight to practice.</p>
+            )}
+            {otherMorning.length > 0 && (
+              <ul className="mt-4 space-y-3 border-t-2 border-dashed pt-4" style={{ borderColor: "var(--ink)" }}>
+                {otherMorning.map((item) => (
+                  <ItemRow key={item.id} item={item} {...handlers} />
+                ))}
+              </ul>
+            )}
+            <QuickAdd placeholder="Add to the morning…" onAdd={(t) => addItem("morning", t)} />
+          </Panel>
 
-        {/* Afternoon */}
-        <BlockCard phase="afternoon" active={phase === "afternoon"}>
-          <input
-            value={log.practice ?? ""}
-            onChange={(e) => setLog({ practice: e.target.value })}
-            placeholder="What are you practicing today?"
-            className="field"
+          {/* Top to-dos */}
+          <Panel
+            title="Top to-dos"
+            accent="var(--sky)"
+            tag="Lunch · cooldown"
+            aside={lunch.length ? `${lunch.length - openLunch.length} of ${lunch.length} done` : undefined}
+          >
+            {lunch.length === 0 && <p className="muted">Inbox zero energy. Nothing to chase.</p>}
+            <ul className="space-y-5">
+              {lunch.map((item) => (
+                <ItemRow key={item.id} item={item} {...handlers} />
+              ))}
+            </ul>
+            <QuickAdd placeholder="Add a follow-up…" onAdd={(t) => addItem("lunch", t)} />
+          </Panel>
+
+          {/* Your day */}
+          <Panel title="Your day" accent="var(--pink)" tag={wrapped ? "Wrapped" : minsLeft > 0 ? `${Math.floor(minsLeft / 60)}h ${minsLeft % 60}m to game time` : "Wrap time"}>
+            <Timeline hour={hour} wrapHour={wrapHour} wrapped={wrapped} bigThing={bigThing?.text} lunchCount={openLunch.length} practice={log.practice} />
+
+            <div className="mt-6">
+              <p className="label">Free practice · 1:30</p>
+              <input
+                value={log.practice ?? ""}
+                onChange={(e) => setLog({ practice: e.target.value })}
+                placeholder="What are you practicing today?"
+                className="field mt-2"
+              />
+              <div className="mt-2 flex flex-wrap gap-2">
+                {PRACTICE_IDEAS.map((idea) => (
+                  <button key={idea} onClick={() => setLog({ practice: idea })} className={`chip ${log.practice === idea ? "on" : ""}`}>
+                    {idea}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-6">
+              <p className="label">The basics · if these are checked, we&apos;re good</p>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["workout", "Worked out"],
+                    ["food", "Ate well"],
+                    ["work", "Did the work"],
+                  ] as const
+                ).map(([key, label]) => {
+                  const on = Boolean(log.basics[key])
+                  return (
+                    <button
+                      key={key}
+                      onClick={() => {
+                        const basics = { ...log.basics, [key]: !on }
+                        setLog({ basics })
+                        if (!on && basics.workout && basics.food && basics.work) celebrate()
+                      }}
+                      className="btn px-2 text-sm"
+                      style={{ background: on ? "var(--teal)" : "#fff", color: on ? "#fff" : "var(--ink)" }}
+                    >
+                      {on ? "✓ " : ""}
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <WrapBlock
+              wrapped={wrapped}
+              wrappedAt={log.wrappedAt}
+              wrapHour={wrapHour}
+              hour={hour}
+              tomorrow={log.tomorrow ?? ""}
+              onTomorrow={(t) => setLog({ tomorrow: t })}
+              onWrap={wrapDay}
+              onUnwrap={() => setLog({ wrappedAt: undefined })}
+            />
+          </Panel>
+
+          {/* Weekly reward */}
+          <RewardPanel
+            state={state}
+            weekDays={weekDays}
+            today={today}
+            wraps={wraps}
+            rewardId={weekPlan.rewardId}
+            claimedAt={weekPlan.claimedAt}
+            onPick={(id) => setWeek({ rewardId: id, claimedAt: undefined })}
+            onClaim={() => {
+              setWeek({ claimedAt: new Date().toISOString() })
+              celebrate(true)
+            }}
+            onAddReward={(label) => update((s) => ({ ...s, rewards: [...s.rewards, { id: makeId(), label }] }))}
+            onRemoveReward={(id) => update((s) => ({ ...s, rewards: s.rewards.filter((r) => r.id !== id) }))}
           />
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {PRACTICE_IDEAS.map((idea) => (
-              <button key={idea} onClick={() => setLog({ practice: idea })} className="chip">
-                {idea}
-              </button>
-            ))}
-          </div>
-        </BlockCard>
 
-        {/* Wrap */}
-        <WrapCard
-          active={phase === "wrap"}
-          wrapped={wrapped}
-          wrappedAt={log.wrappedAt}
-          wrapHour={wrapHour}
-          hour={hour}
-          tomorrow={log.tomorrow ?? ""}
-          onTomorrow={(t) => setLog({ tomorrow: t })}
-          onWrap={wrapDay}
-          onUnwrap={() => setLog({ wrappedAt: undefined })}
-        />
+          {/* Dog-pile */}
+          <DogPile items={pile} {...handlers} onAdd={(t) => addItem("pile", t)} />
+        </div>
 
-        {/* Weekly reward */}
-        <RewardCard
-          state={state}
-          weekDays={weekDays}
-          today={today}
-          wraps={wraps}
-          rewardId={weekPlan.rewardId}
-          claimedAt={weekPlan.claimedAt}
-          onPick={(id) => setWeek({ rewardId: id, claimedAt: undefined })}
-          onClaim={() => {
-            setWeek({ claimedAt: new Date().toISOString() })
-            celebrate(true)
-          }}
-          onAddReward={(label) => update((s) => ({ ...s, rewards: [...s.rewards, { id: makeId(), label }] }))}
-          onRemoveReward={(id) => update((s) => ({ ...s, rewards: s.rewards.filter((r) => r.id !== id) }))}
-        />
-
-        {/* Dog-pile */}
-        <DogPile items={pile} {...itemProps} onAdd={(t) => addItem("pile", t)} />
-
-        {/* Shared docs */}
-        <DocsCard
-          docs={state.docs}
-          onChange={(docs) => update((s) => ({ ...s, docs }))}
-        />
-
-        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-400">
-          <span>Develop the practice. Wrap by {hourLabel(wrapHour)}. Celebrate.</span>
-          <a href="/classic" className="underline decoration-stone-300 underline-offset-4 hover:text-stone-600">
+        <footer className="mt-14 text-center">
+          <p className="serif italic">Made for you, by you</p>
+          <p className="muted mt-1 text-sm">from your notebook, your docs, and a routine that wraps at {hourLabel(wrapHour).replace(":00", "")}.</p>
+          <p className="hand mt-3 text-2xl">With love, from Just for Today</p>
+          <a href="/classic" className="mono mt-6 inline-block text-xs underline underline-offset-4" style={{ color: "#6b6170" }}>
             Classic view
           </a>
         </footer>
@@ -389,155 +430,157 @@ export default function BriefClient() {
 
 // ─── Pieces ───────────────────────────────────────────────────────────────────
 
-function Card({ children, className = "", style }: { children: React.ReactNode; className?: string; style?: React.CSSProperties }) {
+function Panel({
+  title,
+  tag,
+  accent,
+  aside,
+  children,
+}: {
+  title: string
+  tag?: string
+  accent: string
+  aside?: string
+  children: React.ReactNode
+}) {
   return (
-    <section className={`card ${className}`} style={style}>
-      {children}
+    <section className="panel">
+      <div>
+        <h2 className="panel-title">{title}</h2>
+        {tag && (
+          <span className="tag mt-3" style={{ background: accent }}>
+            {tag}
+          </span>
+        )}
+        {aside && <p className="mono mt-3 text-xs" style={{ color: "#6b6170" }}>{aside}</p>}
+      </div>
+      <div className="mt-4 min-w-0 md:mt-0">{children}</div>
     </section>
   )
 }
 
-function BlockCard({ phase, active, count, children }: { phase: Phase; active: boolean; count?: string; children: React.ReactNode }) {
-  const b = BLOCKS[phase]
-  return (
-    <Card className="mt-4" style={active ? { borderColor: b.color, boxShadow: `0 0 0 3px ${b.color}1f, var(--shadow-soft)` } : undefined}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="brief-label flex items-center gap-2" style={{ color: b.color }}>
-            <span className="inline-block h-2 w-2 rounded-full" style={{ background: b.color }} />
-            {b.label} · {b.sub}
-            {active && <span className="rounded-full px-2 py-0.5 text-[0.65rem] text-white" style={{ background: b.color }}>Now</span>}
-          </p>
-          <p className="mt-1 text-sm text-stone-500">{b.hint}</p>
-        </div>
-        {count && count !== "0/0" && <span className="text-xs tabular-nums text-stone-400">{count}</span>}
-      </div>
-      <div className="mt-3">{children}</div>
-    </Card>
-  )
-}
-
 interface ItemHandlers {
-  today: string
   docs: DocLink[]
   onToggle: (item: BriefItem) => void
   onPatch: (id: string, patch: Partial<BriefItem>) => void
   onDelete: (id: string) => void
 }
 
-function ItemList({ items, ...handlers }: { items: BriefItem[] } & ItemHandlers) {
-  if (!items.length) return null
+function BigThing({ item, ...handlers }: { item: BriefItem } & ItemHandlers) {
+  const [editing, setEditing] = useState(false)
+  const done = Boolean(item.doneOn)
   return (
-    <ul className="divide-y divide-stone-100">
-      {items.map((item) => (
-        <ItemRow key={item.id} item={item} {...handlers} />
-      ))}
-    </ul>
+    <div>
+      <button onClick={() => setEditing((v) => !v)} className="w-full text-left">
+        <h3 className={`text-xl font-bold leading-snug md:text-2xl ${done ? "line-through opacity-50" : ""}`}>{item.text}</h3>
+      </button>
+      {item.note && <p className="muted mt-2 leading-relaxed">{item.note}</p>}
+      {item.link && (
+        <a href={normalizeUrl(item.link)} target="_blank" rel="noreferrer" className="doc-link mt-2 inline-block text-sm">
+          {linkLabel(item.link, handlers.docs)} ↗
+        </a>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button onClick={() => handlers.onToggle(item)} className="btn" style={done ? { background: "#fff" } : undefined}>
+          {done ? "Undo" : "Done it →"}
+        </button>
+        {!done && <span className="hand text-xl">first thing, before anything else</span>}
+      </div>
+      {editing && <ItemEditor item={item} {...handlers} onClose={() => setEditing(false)} />}
+    </div>
   )
 }
 
-function ItemRow({ item, docs, onToggle, onPatch, onDelete, compact }: { item: BriefItem; compact?: boolean } & ItemHandlers) {
-  const [open, setOpen] = useState(false)
+function ItemRow({ item, compact, ...handlers }: { item: BriefItem; compact?: boolean } & ItemHandlers) {
+  const [editing, setEditing] = useState(false)
   const done = Boolean(item.doneOn)
-  const href = item.link ? normalizeUrl(item.link) : ""
-  const linkedDoc = docs.find((d) => d.url && normalizeUrl(d.url) === href)
 
   return (
-    <li className="py-2.5">
+    <li>
       <div className="flex items-start gap-3">
-        <button
-          onClick={() => onToggle(item)}
-          aria-label={done ? "Mark not done" : "Mark done"}
-          className={`mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full border-2 text-xs transition ${
-            done ? "border-emerald-600 bg-emerald-600 text-white" : "border-stone-300 hover:border-emerald-500"
-          }`}
-        >
+        <button onClick={() => handlers.onToggle(item)} aria-label={done ? "Mark not done" : "Mark done"} className={`check mt-0.5 ${done ? "done" : ""}`}>
           {done ? "✓" : ""}
         </button>
         <div className="min-w-0 flex-1">
-          <button onClick={() => setOpen((v) => !v)} className="w-full text-left">
-            <span className={`break-words ${done ? "text-stone-400 line-through" : "text-stone-800"}`}>
-              {item.star && <span className="mr-1 text-amber-500">★</span>}
+          <button onClick={() => setEditing((v) => !v)} className="w-full text-left">
+            <span className={`break-words font-semibold ${done ? "line-through opacity-50" : ""}`}>
+              {item.star && <span style={{ color: "var(--tomato)" }}>★ </span>}
               {item.text}
             </span>
           </button>
-          {(item.project || href) && (
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-              {item.project && !compact && <span className="text-stone-400">{item.project}</span>}
-              {href && (
-                <a href={href} target="_blank" rel="noreferrer" className="font-medium text-sky-700 hover:underline">
-                  {linkedDoc ? linkedDoc.label : "Open link"} ↗
-                </a>
-              )}
-            </div>
+          {!compact && item.note && !done && <p className="muted mt-1 text-[0.95rem] leading-relaxed">{item.note}</p>}
+          {item.link && (
+            <a href={normalizeUrl(item.link)} target="_blank" rel="noreferrer" className="doc-link mt-1 inline-block text-sm">
+              {linkLabel(item.link, handlers.docs)} ↗
+            </a>
           )}
         </div>
         {compact && !done && (
-          <div className="flex flex-none gap-1">
-            <button onClick={() => onPatch(item.id, { slot: "morning" })} className="chip">AM</button>
-            <button onClick={() => onPatch(item.id, { slot: "lunch" })} className="chip">Lunch</button>
+          <div className="flex flex-none gap-1.5">
+            <button onClick={() => handlers.onPatch(item.id, { slot: "morning" })} className="chip">AM</button>
+            <button onClick={() => handlers.onPatch(item.id, { slot: "lunch" })} className="chip">Lunch</button>
           </div>
         )}
       </div>
+      {editing && <ItemEditor item={item} {...handlers} onClose={() => setEditing(false)} />}
+    </li>
+  )
+}
 
-      {open && (
-        <div className="ml-9 mt-3 space-y-2 rounded-2xl bg-stone-50 p-3">
-          <input value={item.text} onChange={(e) => onPatch(item.id, { text: e.target.value })} className="field" aria-label="Task" />
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              value={item.project ?? ""}
-              onChange={(e) => onPatch(item.id, { project: e.target.value || undefined })}
-              placeholder="Project"
-              className="field"
-            />
-            <input
-              value={item.link ?? ""}
-              onChange={(e) => onPatch(item.id, { link: e.target.value || undefined })}
-              placeholder="Link to a doc…"
-              className="field"
-            />
-          </div>
-          {docs.some((d) => d.url) && (
-            <div className="flex flex-wrap gap-1.5">
-              <span className="self-center text-xs text-stone-400">Attach:</span>
-              {docs
-                .filter((d) => d.url)
-                .map((d) => (
-                  <button key={d.id} onClick={() => onPatch(item.id, { link: d.url })} className="chip">
-                    {d.label}
-                  </button>
-                ))}
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <span className="text-xs text-stone-400">Move to:</span>
-            {(["morning", "lunch", "pile"] as const).map((slot) => (
-              <button
-                key={slot}
-                disabled={item.slot === slot}
-                onClick={() => {
-                  onPatch(item.id, { slot })
-                  setOpen(false)
-                }}
-                className="chip disabled:opacity-40"
-              >
-                {slot === "morning" ? "Morning" : slot === "lunch" ? "Lunch" : "Dog-Pile"}
+function ItemEditor({ item, docs, onPatch, onDelete, onClose }: { item: BriefItem; onClose: () => void } & ItemHandlers) {
+  return (
+    <div className="box mt-3 space-y-2 p-3" style={{ background: "var(--cream)" }}>
+      <input value={item.text} onChange={(e) => onPatch(item.id, { text: e.target.value })} className="field" aria-label="Task" />
+      <textarea
+        value={item.note ?? ""}
+        onChange={(e) => onPatch(item.id, { note: e.target.value || undefined })}
+        placeholder="Context: where it stands, who's waiting, what's next"
+        rows={2}
+        className="field resize-y"
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <input value={item.project ?? ""} onChange={(e) => onPatch(item.id, { project: e.target.value || undefined })} placeholder="Project" className="field" />
+        <input value={item.link ?? ""} onChange={(e) => onPatch(item.id, { link: e.target.value || undefined })} placeholder="Link (email, doc…)" className="field" />
+      </div>
+      {docs.some((d) => d.url) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="label">Attach</span>
+          {docs
+            .filter((d) => d.url)
+            .map((d) => (
+              <button key={d.id} onClick={() => onPatch(item.id, { link: d.url })} className="chip">
+                {d.label}
               </button>
             ))}
-            <button onClick={() => onPatch(item.id, { star: !item.star })} className="chip">
-              {item.star ? "Unstar" : "★ Star"}
-            </button>
-            <span className="flex-1" />
-            <button onClick={() => onDelete(item.id)} className="text-xs text-rose-600 hover:underline">
-              Delete
-            </button>
-            <button onClick={() => setOpen(false)} className="text-xs font-medium text-stone-700 hover:underline">
-              Done
-            </button>
-          </div>
         </div>
       )}
-    </li>
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <span className="label">Move</span>
+        {(["morning", "lunch", "pile"] as const).map((slot) => (
+          <button
+            key={slot}
+            disabled={item.slot === slot}
+            onClick={() => {
+              onPatch(item.id, { slot })
+              onClose()
+            }}
+            className="chip disabled:opacity-40"
+          >
+            {slot === "morning" ? "Morning" : slot === "lunch" ? "Lunch" : "Dog-Pile"}
+          </button>
+        ))}
+        <button onClick={() => onPatch(item.id, { star: !item.star })} className="chip">
+          {item.star ? "Unstar" : "★ Star"}
+        </button>
+        <span className="flex-1" />
+        <button onClick={() => onDelete(item.id)} className="text-sm font-semibold underline" style={{ color: "var(--tomato)" }}>
+          Delete
+        </button>
+        <button onClick={onClose} className="chip on">
+          Done
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -552,11 +595,11 @@ function QuickAdd({ placeholder, onAdd }: { placeholder: string; onAdd: (text: s
         onAdd(t)
         setText("")
       }}
-      className="mt-2 flex gap-2"
+      className="mt-5 flex gap-2"
     >
       <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} className="field" />
       {text.trim() && (
-        <button type="submit" className="rounded-xl bg-stone-900 px-3 text-sm font-medium text-white">
+        <button type="submit" className="btn py-1.5">
           Add
         </button>
       )}
@@ -564,21 +607,60 @@ function QuickAdd({ placeholder, onAdd }: { placeholder: string; onAdd: (text: s
   )
 }
 
-function ClockPill({ wrapped, wrappedAt, minsLeft, wrapHour }: { wrapped: boolean; wrappedAt?: string; minsLeft: number; wrapHour: number }) {
-  if (wrapped && wrappedAt) return <span className="pill bg-emerald-600 text-white">🎮 Game time · wrapped {formatTime(wrappedAt)}</span>
-  if (minsLeft <= 0) return <span className="pill bg-stone-900 text-white">Past {hourLabel(wrapHour)} · time to wrap</span>
-  const h = Math.floor(minsLeft / 60)
-  const m = minsLeft % 60
+function Timeline({
+  hour,
+  wrapHour,
+  wrapped,
+  bigThing,
+  lunchCount,
+  practice,
+}: {
+  hour: number
+  wrapHour: number
+  wrapped: boolean
+  bigThing?: string
+  lunchCount: number
+  practice?: string
+}) {
+  const rows = [
+    { at: 9, until: 12, label: "Post-workout", detail: bigThing ?? "The one big thing", color: "var(--yellow)" },
+    { at: 12, until: 13.5, label: "Lunch cooldown", detail: lunchCount ? `${lunchCount} follow-up${lunchCount === 1 ? "" : "s"}` : "Eat. Breathe.", color: "var(--sky)" },
+    { at: 13.5, until: wrapHour, label: "Free practice", detail: practice || "Reps on the craft", color: "var(--pink)" },
+    { at: wrapHour, until: 24, label: "Game time 🎮", detail: wrapped ? "Earned." : "Close the laptop.", color: "var(--teal)" },
+  ]
   return (
-    <span className="pill bg-white text-stone-700">
-      ⏱ {h > 0 ? `${h}h ` : ""}
-      {m}m until game time
-    </span>
+    <ol className="space-y-2">
+      {rows.map((r) => {
+        const now = wrapped ? r.at === wrapHour : hour >= r.at && hour < r.until
+        const past = !now && (wrapped || hour >= r.until)
+        return (
+          <li
+            key={r.label}
+            className="flex items-center gap-3 px-3 py-2"
+            style={{
+              border: "2px solid var(--ink)",
+              borderRadius: 2,
+              background: now ? r.color : "#fff",
+              boxShadow: now ? "3px 3px 0 var(--ink)" : "none",
+              opacity: past ? 0.55 : 1,
+            }}
+          >
+            <span className="mono w-14 flex-none text-sm">{hourLabel(r.at).replace(":00", "").replace("pm", "p").replace("am", "a")}</span>
+            <span className="min-w-0 flex-1">
+              <span className="font-bold">{r.label}</span>
+              <span className="muted block truncate text-sm" style={now ? { color: "var(--ink)" } : undefined}>
+                {r.detail}
+              </span>
+            </span>
+            {now && <span className="tag bg-white">Now</span>}
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
-function WrapCard({
-  active,
+function WrapBlock({
   wrapped,
   wrappedAt,
   wrapHour,
@@ -588,7 +670,6 @@ function WrapCard({
   onWrap,
   onUnwrap,
 }: {
-  active: boolean
   wrapped: boolean
   wrappedAt?: string
   wrapHour: number
@@ -599,40 +680,32 @@ function WrapCard({
   onUnwrap: () => void
 }) {
   if (wrapped && wrappedAt) {
-    const onTime = new Date(wrappedAt).getHours() < wrapHour || (new Date(wrappedAt).getHours() === wrapHour && new Date(wrappedAt).getMinutes() <= 15)
+    const at = new Date(wrappedAt)
+    const onTime = at.getHours() + at.getMinutes() / 60 <= wrapHour + 0.25
     return (
-      <section className="card mt-4 border-transparent bg-stone-900 text-white">
-        <p className="brief-label text-emerald-300">{BLOCKS.wrap.label} · Wrapped {formatTime(wrappedAt)}</p>
-        <h2 className="brief-display mt-2 text-3xl">🎮 Game time.</h2>
-        <p className="mt-2 text-stone-300">
-          {onTime ? "On time. You earned this one." : "Done is done. Go enjoy the rest of the day."}
-        </p>
-        {tomorrow && <p className="mt-3 text-sm text-stone-400">Tomorrow-you will see: “{tomorrow}”</p>}
-        <button onClick={onUnwrap} className="mt-4 text-xs text-stone-500 underline underline-offset-4 hover:text-stone-300">
+      <div className="box mt-6 p-5 text-white" style={{ background: "var(--ink)", boxShadow: "5px 5px 0 var(--yellow)" }}>
+        <p className="label" style={{ color: "var(--yellow)" }}>Wrapped {formatTime(wrappedAt)}</p>
+        <p className="serif mt-1 text-4xl italic">Game time. 🎮</p>
+        <p className="mt-2 opacity-80">{onTime ? "On time. You earned this one." : "Done is done. Enjoy the rest of the day."}</p>
+        {tomorrow && <p className="mt-2 text-sm opacity-60">Tomorrow-you will see: “{tomorrow}”</p>}
+        <button onClick={onUnwrap} className="mono mt-4 text-xs underline underline-offset-4 opacity-50 hover:opacity-90">
           Not done yet? Unwrap
         </button>
-      </section>
+      </div>
     )
   }
   return (
-    <BlockCard phase="wrap" active={active}>
-      <input
-        value={tomorrow}
-        onChange={(e) => onTomorrow(e.target.value)}
-        placeholder="One line for tomorrow-you (optional)"
-        className="field"
-      />
-      <button
-        onClick={onWrap}
-        className="mt-3 w-full rounded-2xl bg-emerald-600 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-700"
-      >
+    <div className="mt-6">
+      <p className="label">Wrap · {hourLabel(wrapHour)}</p>
+      <input value={tomorrow} onChange={(e) => onTomorrow(e.target.value)} placeholder="One line for tomorrow-you (optional)" className="field mt-2" />
+      <button onClick={onWrap} className="btn mt-3 w-full py-3.5 text-lg" style={{ background: "var(--teal)", color: "#fff" }}>
         {hour >= wrapHour ? "Wrap the day → Game time" : "Wrap early → Game time"}
       </button>
-    </BlockCard>
+    </div>
   )
 }
 
-function RewardCard({
+function RewardPanel({
   state,
   weekDays,
   today,
@@ -663,13 +736,12 @@ function RewardCard({
   const showMenu = !reward || choosing
 
   return (
-    <Card className="mt-8" style={{ background: "linear-gradient(160deg, #fff7ed 0%, #ffffff 55%)" }}>
-      <p className="brief-label text-orange-700">This week&apos;s reward</p>
-      {reward && !choosing ? (
+    <Panel title="This week's reward" accent="var(--tomato)" tag={`Wrap ${state.weeklyGoal} of 5`}>
+      {reward && !choosing && (
         <>
-          <div className="mt-2 flex items-start justify-between gap-3">
-            <h2 className="brief-display text-2xl md:text-3xl">{reward.label}</h2>
-            <button onClick={() => setChoosing(true)} className="mt-1 flex-none text-xs text-stone-400 underline underline-offset-4">
+          <div className="flex items-start justify-between gap-3">
+            <h3 className="text-2xl font-extrabold leading-tight md:text-3xl">{reward.label}</h3>
+            <button onClick={() => setChoosing(true)} className="chip flex-none">
               Change
             </button>
           </div>
@@ -680,53 +752,54 @@ function RewardCard({
               return (
                 <div key={d} className="flex flex-1 flex-col items-center gap-1">
                   <div
-                    className={`h-9 w-full rounded-xl border-2 ${
-                      did ? "border-emerald-600 bg-emerald-600" : isToday ? "border-dashed border-stone-400" : "border-stone-200 bg-white"
-                    }`}
-                  />
-                  <span className={`text-[0.7rem] ${isToday ? "font-semibold text-stone-700" : "text-stone-400"}`}>
-                    {parseDate(d).toLocaleDateString([], { weekday: "short" })}
-                  </span>
+                    className="flex h-10 w-full items-center justify-center font-bold text-white"
+                    style={{
+                      border: `2px ${isToday && !did ? "dashed" : "solid"} var(--ink)`,
+                      borderRadius: 2,
+                      background: did ? "var(--tomato)" : "#fff",
+                      boxShadow: did ? "2px 2px 0 var(--ink)" : "none",
+                    }}
+                  >
+                    {did ? "✓" : ""}
+                  </div>
+                  <span className={`mono text-[0.68rem] ${isToday ? "font-bold" : ""}`}>{parseDate(d).toLocaleDateString([], { weekday: "short" })}</span>
                 </div>
               )
             })}
           </div>
-          <p className="mt-3 text-sm text-stone-600">
+          <p className="mt-3 font-medium">
             {claimedAt
               ? `Claimed ${new Date(claimedAt).toLocaleDateString([], { weekday: "long" })}. Enjoy it.`
               : earned
                 ? "Earned. Book it."
-                : `${wraps} of ${state.weeklyGoal} wrapped days. ${state.weeklyGoal - wraps} to go.`}
+                : `${wraps} of ${state.weeklyGoal} wrapped. ${state.weeklyGoal - wraps} to go.`}
           </p>
           {earned && !claimedAt && (
-            <button onClick={onClaim} className="mt-3 w-full rounded-2xl bg-orange-600 py-3 font-semibold text-white hover:bg-orange-700">
-              Claim {reward.label}
+            <button onClick={onClaim} className="btn mt-3 w-full py-3" style={{ background: "var(--tomato)", color: "#fff" }}>
+              Claim it: {reward.label}
             </button>
           )}
         </>
-      ) : null}
+      )}
 
       {showMenu && (
-        <div className="mt-3">
-          <p className="text-sm text-stone-600">
-            Wrap {state.weeklyGoal} of 5 weekdays and it&apos;s yours. Pick one:
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
+        <div>
+          <p className="hand text-2xl leading-tight">Pick your prize for the week:</p>
+          <div className="mt-3 flex flex-wrap gap-2.5">
             {state.rewards.map((r) => (
-              <span key={r.id} className="inline-flex items-center">
+              <span key={r.id} className="inline-flex items-center gap-1">
                 <button
                   onClick={() => {
                     onPick(r.id)
                     setChoosing(false)
                   }}
-                  className={`rounded-full border px-3.5 py-2 text-sm transition ${
-                    r.id === rewardId ? "border-orange-600 bg-orange-600 text-white" : "border-orange-200 bg-white text-stone-700 hover:border-orange-400"
-                  }`}
+                  className="btn py-2 text-sm"
+                  style={{ background: r.id === rewardId ? "var(--tomato)" : "#fff", color: r.id === rewardId ? "#fff" : "var(--ink)" }}
                 >
                   {r.label}
                 </button>
                 {editing && (
-                  <button onClick={() => onRemoveReward(r.id)} aria-label={`Remove ${r.label}`} className="ml-1 text-sm text-stone-400 hover:text-rose-600">
+                  <button onClick={() => onRemoveReward(r.id)} aria-label={`Remove ${r.label}`} className="px-1 text-lg font-bold" style={{ color: "var(--tomato)" }}>
                     ×
                   </button>
                 )}
@@ -739,16 +812,16 @@ function RewardCard({
               if (newReward.trim()) onAddReward(newReward.trim())
               setNewReward("")
             }}
-            className="mt-3 flex items-center gap-2"
+            className="mt-4 flex items-center gap-2"
           >
             <input value={newReward} onChange={(e) => setNewReward(e.target.value)} placeholder="Add a reward…" className="field" />
-            <button type="button" onClick={() => setEditing((v) => !v)} className="flex-none text-xs text-stone-400 underline underline-offset-4">
+            <button type="button" onClick={() => setEditing((v) => !v)} className="chip flex-none">
               {editing ? "Done" : "Edit"}
             </button>
           </form>
         </div>
       )}
-    </Card>
+    </Panel>
   )
 }
 
@@ -764,25 +837,22 @@ function DogPile({ items, onAdd, ...handlers }: { items: BriefItem[]; onAdd: (t:
   }, [items])
 
   return (
-    <Card className="mt-4">
-      <button onClick={() => setOpen((v) => !v)} className="flex w-full items-start justify-between gap-3 text-left">
-        <div>
-          <h2 className="brief-heading">The Dog-Pile</h2>
-          <p className="mt-1 text-sm text-stone-500">
-            Everything unfinished, out of sight until you want it.{" "}
-            <span className="text-stone-400">{groups.map(([name]) => name).join(" · ")}</span>
-          </p>
-        </div>
-        <span className="flex-none rounded-full bg-stone-100 px-2.5 py-1 text-xs tabular-nums text-stone-600">
+    <section className="box p-4 md:p-5" style={{ background: "var(--cream)", boxShadow: "5px 5px 0 var(--ink)" }}>
+      <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between gap-3 text-left">
+        <span>
+          <span className="panel-title">The Dog-Pile</span>
+          <span className="muted ml-2 hidden text-sm sm:inline">everything unfinished, out of sight</span>
+        </span>
+        <span className="chip flex-none" style={{ background: "var(--purple)", color: "#fff" }}>
           {items.length} {open ? "▴" : "▾"}
         </span>
       </button>
       {open && (
-        <div className="mt-4 space-y-4">
+        <div className="mt-4 space-y-5">
           {groups.map(([name, group]) => (
             <div key={name}>
-              <p className="brief-label text-stone-400">{name}</p>
-              <ul className="divide-y divide-stone-100">
+              <p className="label">{name}</p>
+              <ul className="mt-2 space-y-3">
                 {group.map((item) => (
                   <ItemRow key={item.id} item={item} compact {...handlers} />
                 ))}
@@ -792,53 +862,59 @@ function DogPile({ items, onAdd, ...handlers }: { items: BriefItem[]; onAdd: (t:
           <QuickAdd placeholder="Toss something on the pile…" onAdd={onAdd} />
         </div>
       )}
-    </Card>
+    </section>
   )
 }
 
-function DocsCard({ docs, onChange }: { docs: DocLink[]; onChange: (docs: DocLink[]) => void }) {
+function DocsStrip({ docs, onChange }: { docs: DocLink[]; onChange: (docs: DocLink[]) => void }) {
   const [editing, setEditing] = useState(false)
   const patch = (id: string, p: Partial<DocLink>) => onChange(docs.map((d) => (d.id === id ? { ...d, ...p } : d)))
+  const missing = docs.some((d) => !d.url)
 
   return (
-    <Card className="mt-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="brief-heading">Shared docs</h2>
-          <p className="mt-1 text-sm text-stone-500">Anything other people touch lives in Docs. Link it here, attach it to a task.</p>
-        </div>
-        <button onClick={() => setEditing((v) => !v)} className="flex-none text-xs text-stone-400 underline underline-offset-4">
-          {editing ? "Done" : "Edit"}
+    <section className="mt-7">
+      <div className="flex items-center gap-3">
+        <p className="label">Your docs</p>
+        <button onClick={() => setEditing((v) => !v)} className="mono text-xs underline underline-offset-4" style={{ color: "#6b6170" }}>
+          {editing ? "done" : missing ? "add links" : "edit"}
         </button>
       </div>
-      <ul className="mt-3 divide-y divide-stone-100">
-        {docs.map((d) =>
-          editing || !d.url ? (
-            <li key={d.id} className="flex items-center gap-2 py-2">
+      {editing ? (
+        <div className="box mt-2 space-y-2 p-3">
+          {docs.map((d) => (
+            <div key={d.id} className="flex items-center gap-2">
               <input value={d.label} onChange={(e) => patch(d.id, { label: e.target.value })} className="field" aria-label="Doc name" />
               <input value={d.url} onChange={(e) => patch(d.id, { url: e.target.value })} placeholder="Paste link" className="field" aria-label="Doc link" />
-              {editing && (
-                <button onClick={() => onChange(docs.filter((x) => x.id !== d.id))} aria-label={`Remove ${d.label}`} className="px-1 text-stone-400 hover:text-rose-600">
-                  ×
-                </button>
-              )}
-            </li>
-          ) : (
-            <li key={d.id} className="py-2.5">
-              <a href={normalizeUrl(d.url)} target="_blank" rel="noreferrer" className="flex items-center justify-between text-stone-800 hover:text-sky-700">
-                <span>{d.label}</span>
-                <span className="text-sky-700">↗</span>
+              <button onClick={() => onChange(docs.filter((x) => x.id !== d.id))} aria-label={`Remove ${d.label}`} className="px-1 text-lg font-bold" style={{ color: "var(--tomato)" }}>
+                ×
+              </button>
+            </div>
+          ))}
+          <button onClick={() => onChange([...docs, { id: makeId(), label: "New doc", url: "" }])} className="chip">
+            + Add doc
+          </button>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-2.5">
+          {docs.map((d) =>
+            d.url ? (
+              <a key={d.id} href={normalizeUrl(d.url)} target="_blank" rel="noreferrer" className="btn py-2 text-sm" style={{ background: "#fff" }}>
+                {d.label} ↗
               </a>
-            </li>
-          )
-        )}
-      </ul>
-      {editing && (
-        <button onClick={() => onChange([...docs, { id: makeId(), label: "New doc", url: "" }])} className="chip mt-2">
-          + Add doc
-        </button>
+            ) : (
+              <button
+                key={d.id}
+                onClick={() => setEditing(true)}
+                className="px-3 py-2 text-sm font-semibold"
+                style={{ border: "2px dashed var(--ink)", borderRadius: 2, color: "#6b6170" }}
+              >
+                + {d.label}
+              </button>
+            )
+          )}
+        </div>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -857,7 +933,8 @@ function SyncPill({ status, getToken }: { status: "syncing" | "synced" | "local"
         })
       }}
       title="Copy a link that opens this same brief on another device"
-      className={`pill border ${status === "synced" ? "border-emerald-200 bg-white text-emerald-700" : "border-stone-200 bg-white text-stone-500"}`}
+      className="chip"
+      style={{ background: status === "synced" ? "var(--teal)" : "#fff", color: status === "synced" ? "#fff" : "var(--ink)" }}
     >
       {copied ? "Link copied: open it on your phone" : label}
     </button>
