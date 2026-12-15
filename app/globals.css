@@ -375,3 +375,84 @@ body {
   background: var(--surface-strong);
   box-shadow: 0 10px 28px rgba(28, 25, 23, 0.04);
 }
+
+/* ─── The Daily Brief ─────────────────────────────────────────────────────── */
+
+.brief {
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.brief-label {
+  font-family: var(--font-typewriter);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.brief-display {
+  font-family: var(--font-playfair);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  color: inherit;
+}
+
+.brief-heading {
+  font-family: var(--font-playfair);
+  font-weight: 700;
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+.brief .card {
+  border-radius: 24px;
+  border: 1px solid var(--surface-border);
+  background: var(--surface-strong);
+  padding: 1.15rem 1.15rem 1.25rem;
+  box-shadow: var(--shadow-soft);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+@media (min-width: 768px) {
+  .brief .card { padding: 1.4rem 1.5rem 1.5rem; }
+}
+
+.brief .field {
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid #e7e5e4;
+  background: #fff;
+  padding: 0.6rem 0.8rem;
+  font-size: 16px; /* stops iOS zoom-on-focus */
+  color: #1c1917;
+  outline: none;
+}
+
+.brief .field:focus {
+  border-color: #a8a29e;
+  box-shadow: 0 0 0 3px rgba(120, 113, 108, 0.12);
+}
+
+.brief .chip {
+  border-radius: 999px;
+  border: 1px solid #e7e5e4;
+  background: #fff;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.78rem;
+  color: #44403c;
+  transition: border-color 0.15s;
+}
+
+.brief .chip:hover { border-color: #a8a29e; }
+
+.brief .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+}

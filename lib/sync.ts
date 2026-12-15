@@ -34,3 +34,31 @@ export async function pullAll(syncToken: string): Promise<{ days: SyncDayData[];
   })
   return res.json()
 }
+
+export async function pushState(syncToken: string, state: unknown): Promise<boolean> {
+  try {
+    const res = await fetch("/api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "push-state", sync_token: syncToken, state }),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function pullState(syncToken: string): Promise<{ ok: boolean; state: unknown }> {
+  try {
+    const res = await fetch("/api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "pull-state", sync_token: syncToken }),
+    })
+    if (!res.ok) return { ok: false, state: null }
+    const json = await res.json()
+    return { ok: true, state: json.state ?? null }
+  } catch {
+    return { ok: false, state: null }
+  }
+}
