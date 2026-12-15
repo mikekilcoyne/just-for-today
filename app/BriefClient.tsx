@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import confetti from "canvas-confetti"
 import { pullState, pushState } from "@/lib/sync"
+import { type PlugCandidate, parseNotes } from "@/lib/plug"
 import {
   type BriefItem,
   type BriefState,
@@ -11,8 +12,10 @@ import {
   type Slot,
   STATE_KEY,
   dateStr,
+  laterThisWeek,
   makeId,
   makeSeedState,
+  migrate,
   mondayOf,
   normalizeState,
   normalizeUrl,
@@ -59,6 +62,16 @@ function initSyncToken() {
     token = token ?? makeId()
   }
   return token
+}
+
+const EPOCH = "1970-01-01T00:00:00.000Z"
+
+// Run one-time data updates. A fresh seed keeps its epoch timestamp so a copy
+// already in the cloud still wins over it.
+function upgrade(state: BriefState): BriefState {
+  const next = migrate(state, dateStr(new Date()))
+  if (next === state || state.updatedAt === EPOCH) return next
+  return { ...next, updatedAt: new Date().toISOString() }
 }
 
 // ─── Constants + helpers ──────────────────────────────────────────────────────
@@ -122,7 +135,7 @@ function celebrate(big = false) {
 // ─── App ──────────────────────────────────────────────────────────────────────
 
 export default function BriefClient() {
-  const [state, setState] = useState<BriefState>(() => loadLocal() ?? makeSeedState())
+  const [state, setState] = useState<BriefState>(() => upgrade(loadLocal() ?? makeSeedState()))
   const [now, setNow] = useState(() => new Date())
   const [sync, setSync] = useState<"syncing" | "synced" | "local">("syncing")
   const tokenRef = useRef("")
@@ -147,7 +160,8 @@ export default function BriefClient() {
         setSync("local")
         return
       }
-      const remote = normalizeState(rawRemote)
+      const parsed = normalizeState(rawRemote)
+      const remote = parsed ? upgrade(parsed) : null
       const local = stateRef.current
       if (remote && remote.updatedAt > local.updatedAt) {
         setState(remote)
@@ -184,10 +198,15 @@ export default function BriefClient() {
   const weekday = now.toLocaleDateString([], { weekday: "long" })
   const painting = PAINTINGS[now.getDay()]
 
-  const visible = (slot: Slot) => state.items.filter((i) => i.slot === slot && (!i.doneOn || i.doneOn === today))
+  const ready = (i: BriefItem) => !i.startOn || i.startOn <= today
+  const visible = (slot: Slot) => state.items.filter((i) => i.slot === slot && ready(i) && (!i.doneOn || i.doneOn === today))
   const morning = visible("morning")
   const lunch = visible("lunch")
-  const pile = state.items.filter((i) => i.slot === "pile" && !i.doneOn)
+  const pile = state.items.filter((i) => i.slot === "pile" && !i.doneOn && ready(i))
+  const waiting = state.items.filter((i) => i.slot === "waiting" && (!i.doneOn || i.doneOn === today))
+  const later = state.items
+    .filter((i) => i.startOn && i.startOn > today && !i.doneOn)
+    .sort((a, b) => (a.startOn! < b.startOn! ? -1 : 1))
   const openMorning = morning.filter((i) => !i.doneOn)
   const openLunch = lunch.filter((i) => !i.doneOn)
   const bigThing = morning.find((i) => i.star) ?? morning[0]
@@ -243,7 +262,26 @@ export default function BriefClient() {
   const setWeek = (patch: Partial<typeof weekPlan>) =>
     update((s) => ({ ...s, weeks: { ...s.weeks, [monday]: { ...(s.weeks[monday] ?? {}), ...patch } } }))
 
-  const handlers: ItemHandlers = { docs: state.docs, onToggle: toggleItem, onPatch: patchItem, onDelete: deleteItem }
+  const addMany = (candidates: PlugCandidate[], link?: string) =>
+    update((s) => ({
+      ...s,
+      items: [
+        ...candidates
+          .filter((c) => c.slot !== "skip")
+          .map((c) => ({
+            id: makeId(),
+            text: c.text,
+            note: c.note,
+            star: c.star,
+            slot: c.slot as Slot,
+            link: link || undefined,
+            createdAt: new Date().toISOString(),
+          })),
+        ...s.items,
+      ],
+    }))
+
+  const handlers: ItemHandlers = { today, docs: state.docs, onToggle: toggleItem, onPatch: patchItem, onDelete: deleteItem }
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
@@ -296,6 +334,7 @@ export default function BriefClient() {
 
         {/* Docs */}
         <DocsStrip docs={state.docs} onChange={(docs) => update((s) => ({ ...s, docs }))} />
+        <PlugIn me={state.name} docs={state.docs} onAdd={addMany} />
 
         <div className="mt-8 space-y-7">
           {/* Push your work forward */}
@@ -330,6 +369,17 @@ export default function BriefClient() {
             </ul>
             <QuickAdd placeholder="Add a follow-up…" onAdd={(t) => addItem("lunch", t)} />
           </Panel>
+
+          {/* Waiting on */}
+          {waiting.length > 0 && (
+            <Panel title="Waiting on" accent="var(--purple)" tag="Ball's in their court" tagLight>
+              <ul className="space-y-5">
+                {waiting.map((item) => (
+                  <ItemRow key={item.id} item={item} {...handlers} waitingMode />
+                ))}
+              </ul>
+            </Panel>
+          )}
 
           {/* Your day */}
           <Panel title="Your day" accent="var(--pink)" tag={wrapped ? "Wrapped" : minsLeft > 0 ? `${Math.floor(minsLeft / 60)}h ${minsLeft % 60}m to game time` : "Wrap time"}>
@@ -411,6 +461,26 @@ export default function BriefClient() {
             onRemoveReward={(id) => update((s) => ({ ...s, rewards: s.rewards.filter((r) => r.id !== id) }))}
           />
 
+          {/* Later this week */}
+          {later.length > 0 && (
+            <section className="box p-4 md:p-5">
+              <p className="panel-title">Later this week</p>
+              <ul className="mt-3 space-y-2">
+                {later.map((item) => (
+                  <li key={item.id} className="flex items-center gap-3">
+                    <span className="tag flex-none" style={{ background: "var(--sky)" }}>
+                      {parseDate(item.startOn!).toLocaleDateString([], { weekday: "short" })}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{item.text}</span>
+                    <button onClick={() => patchItem(item.id, { startOn: undefined })} className="chip flex-none">
+                      Today
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* Dog-pile */}
           <DogPile items={pile} {...handlers} onAdd={(t) => addItem("pile", t)} />
         </div>
@@ -435,12 +505,14 @@ function Panel({
   tag,
   accent,
   aside,
+  tagLight,
   children,
 }: {
   title: string
   tag?: string
   accent: string
   aside?: string
+  tagLight?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -448,7 +520,7 @@ function Panel({
       <div>
         <h2 className="panel-title">{title}</h2>
         {tag && (
-          <span className="tag mt-3" style={{ background: accent }}>
+          <span className="tag mt-3" style={{ background: accent, color: tagLight ? "#fff" : undefined }}>
             {tag}
           </span>
         )}
@@ -460,6 +532,7 @@ function Panel({
 }
 
 interface ItemHandlers {
+  today: string
   docs: DocLink[]
   onToggle: (item: BriefItem) => void
   onPatch: (id: string, patch: Partial<BriefItem>) => void
@@ -491,7 +564,7 @@ function BigThing({ item, ...handlers }: { item: BriefItem } & ItemHandlers) {
   )
 }
 
-function ItemRow({ item, compact, ...handlers }: { item: BriefItem; compact?: boolean } & ItemHandlers) {
+function ItemRow({ item, compact, waitingMode, ...handlers }: { item: BriefItem; compact?: boolean; waitingMode?: boolean } & ItemHandlers) {
   const [editing, setEditing] = useState(false)
   const done = Boolean(item.doneOn)
 
@@ -514,6 +587,11 @@ function ItemRow({ item, compact, ...handlers }: { item: BriefItem; compact?: bo
               {linkLabel(item.link, handlers.docs)} ↗
             </a>
           )}
+          {waitingMode && !done && (
+            <button onClick={() => handlers.onPatch(item.id, { slot: "lunch" })} className="chip mt-2 block" style={{ background: "var(--yellow)" }}>
+              It&apos;s in → Move to today
+            </button>
+          )}
         </div>
         {compact && !done && (
           <div className="flex flex-none gap-1.5">
@@ -527,14 +605,26 @@ function ItemRow({ item, compact, ...handlers }: { item: BriefItem; compact?: bo
   )
 }
 
-function ItemEditor({ item, docs, onPatch, onDelete, onClose }: { item: BriefItem; onClose: () => void } & ItemHandlers) {
+const MOVES: { label: string; patch: (today: string) => Partial<BriefItem>; active: (i: BriefItem, today: string) => boolean }[] = [
+  { label: "Morning", patch: () => ({ slot: "morning", startOn: undefined }), active: (i, t) => i.slot === "morning" && !(i.startOn && i.startOn > t) },
+  { label: "Lunch", patch: () => ({ slot: "lunch", startOn: undefined }), active: (i, t) => i.slot === "lunch" && !(i.startOn && i.startOn > t) },
+  { label: "Waiting", patch: () => ({ slot: "waiting", startOn: undefined }), active: (i) => i.slot === "waiting" },
+  {
+    label: "Later this week",
+    patch: (t) => ({ slot: "morning", startOn: laterThisWeek(t) }),
+    active: (i, t) => Boolean(i.startOn && i.startOn > t),
+  },
+  { label: "Dog-Pile", patch: () => ({ slot: "pile", startOn: undefined }), active: (i) => i.slot === "pile" },
+]
+
+function ItemEditor({ item, today, docs, onPatch, onDelete, onClose }: { item: BriefItem; onClose: () => void } & ItemHandlers) {
   return (
     <div className="box mt-3 space-y-2 p-3" style={{ background: "var(--cream)" }}>
       <input value={item.text} onChange={(e) => onPatch(item.id, { text: e.target.value })} className="field" aria-label="Task" />
       <textarea
         value={item.note ?? ""}
         onChange={(e) => onPatch(item.id, { note: e.target.value || undefined })}
-        placeholder="Context: where it stands, who's waiting, what's next"
+        placeholder="Notes: where it stands, who you're waiting on, what's next"
         rows={2}
         className="field resize-y"
       />
@@ -556,17 +646,17 @@ function ItemEditor({ item, docs, onPatch, onDelete, onClose }: { item: BriefIte
       )}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <span className="label">Move</span>
-        {(["morning", "lunch", "pile"] as const).map((slot) => (
+        {MOVES.map((m) => (
           <button
-            key={slot}
-            disabled={item.slot === slot}
+            key={m.label}
+            disabled={m.active(item, today)}
             onClick={() => {
-              onPatch(item.id, { slot })
+              onPatch(item.id, m.patch(today))
               onClose()
             }}
             className="chip disabled:opacity-40"
           >
-            {slot === "morning" ? "Morning" : slot === "lunch" ? "Lunch" : "Dog-Pile"}
+            {m.label}
           </button>
         ))}
         <button onClick={() => onPatch(item.id, { star: !item.star })} className="chip">
@@ -938,5 +1028,88 @@ function SyncPill({ status, getToken }: { status: "syncing" | "synced" | "local"
     >
       {copied ? "Link copied: open it on your phone" : label}
     </button>
+  )
+}
+
+function PlugIn({ me, docs, onAdd }: { me: string; docs: DocLink[]; onAdd: (items: PlugCandidate[], link?: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [raw, setRaw] = useState("")
+  const [link, setLink] = useState("")
+  const [picked, setPicked] = useState<Record<string, PlugCandidate["slot"]>>({})
+  const parsed = useMemo(() => parseNotes(raw, me), [raw, me])
+  const items = parsed.items.map((c) => ({ ...c, slot: picked[c.key] ?? c.slot }))
+  const count = items.filter((c) => c.slot !== "skip").length
+  const SLOTS: { slot: PlugCandidate["slot"]; label: string }[] = [
+    { slot: "morning", label: "AM" },
+    { slot: "lunch", label: "Lunch" },
+    { slot: "waiting", label: "Waiting" },
+    { slot: "pile", label: "Pile" },
+    { slot: "skip", label: "Skip" },
+  ]
+
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="mono mt-3 text-xs underline underline-offset-4" style={{ color: "#6b6170" }}>
+        + Plug in notes from a doc (check-in, meeting, call)
+      </button>
+    )
+  }
+
+  return (
+    <section className="box mt-3 p-4" style={{ boxShadow: "4px 4px 0 var(--yellow), 4px 4px 0 2px var(--ink)" }}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="panel-title">Plug in notes</p>
+          <p className="muted mt-1 text-sm">Paste a check-in or meeting notes. &ldquo;Next week&rdquo; and &ldquo;{me} to…&rdquo; lines become to-dos; anyone else&apos;s become Waiting.</p>
+        </div>
+        <button onClick={() => setOpen(false)} className="chip flex-none">Close</button>
+      </div>
+      <textarea value={raw} onChange={(e) => setRaw(e.target.value)} rows={6} placeholder="Paste here…" className="field mt-3 resize-y" />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="label">Link them to</span>
+        {docs.filter((d) => d.url).map((d) => (
+          <button key={d.id} onClick={() => setLink(link === d.url ? "" : d.url)} className={`chip ${link === d.url ? "on" : ""}`}>
+            {d.label}
+          </button>
+        ))}
+        <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="or paste the doc link" className="field max-w-xs py-1" />
+      </div>
+      {items.length > 0 && (
+        <>
+          <ul className="mt-4 space-y-2">
+            {items.map((c) => (
+              <li key={c.key} className="flex flex-wrap items-start gap-2 border-b-2 border-dashed pb-2" style={{ borderColor: "#e6dccb", opacity: c.slot === "skip" ? 0.45 : 1 }}>
+                <span className="min-w-0 flex-1 basis-60 font-semibold">
+                  {c.star && <span style={{ color: "var(--tomato)" }}>★ </span>}
+                  {c.text}
+                  {c.note && <span className="muted block text-sm font-normal">{c.note}</span>}
+                </span>
+                <span className="flex flex-none gap-1">
+                  {SLOTS.map((o) => (
+                    <button key={o.label} onClick={() => setPicked((p) => ({ ...p, [c.key]: o.slot }))} className={`chip px-2 text-xs ${c.slot === o.slot ? "on" : ""}`}>
+                      {o.label}
+                    </button>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button
+            disabled={!count}
+            onClick={() => {
+              onAdd(items, link ? normalizeUrl(link) : undefined)
+              setRaw("")
+              setPicked({})
+              setOpen(false)
+              celebrate()
+            }}
+            className="btn mt-4 w-full"
+          >
+            Add {count} to my brief
+          </button>
+        </>
+      )}
+      {raw.trim() && items.length === 0 && <p className="muted mt-3 text-sm">Nothing to pull out yet. Try a &ldquo;Next week&rdquo; section or lines like &ldquo;{me} to…&rdquo;.</p>}
+    </section>
   )
 }
